@@ -1,0 +1,6 @@
+{
+  "name": "VidyaDesk",
+  "description": "Personal study and productivity studio with Hindi, Hinglish, and English tutoring, PDF Q&A, step-by-step homework solving, smart notes, study planning, adaptive quizzes, voice study mode, and progress tracking.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

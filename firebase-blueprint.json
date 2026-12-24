@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student profile, study preferences, and streak tracking isolated under the owner document.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in greetings.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email stored strictly for the owner.",
+          "maxLength": 160
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["english", "hinglish", "hindi"],
+          "description": "Default tutoring and explanation language."
+        },
+        "dailyGoalMinutes": {
+          "type": "integer",
+          "description": "Daily study goal in minutes (15 to 720)."
+        },
+        "examName": {
+          "type": "string",
+          "description": "Target exam or semester name.",
+          "maxLength": 100
+        },
+        "examDate": {
+          "type": "string",
+          "description": "Target exam date formatted YYYY-MM-DD or empty string.",
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "email",
+        "preferredLanguage",
+        "dailyGoalMinutes",
+        "examName",
+        "examDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SmartNote": {
+      "title": "SmartNote",
+      "description": "Structured study note with summary, bullet points, tags, and flashcards.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "chapter": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 short subject/chapter tags."
+        },
+        "flashcards": {
+          "type": "array",
+          "description": "Up to 20 question/answer flashcard objects."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "chat", "pdf", "homework", "voice", "organized"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "chapter",
+        "summary",
+        "content",
+        "tags",
+        "flashcards",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Scheduled daily timetable task with optional browser reminder.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Task duration between 5 and 480 minutes."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "reminderEnabled": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "date",
+        "startTime",
+        "durationMinutes",
+        "priority",
+        "completed",
+        "reminderEnabled",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Immutable completed quiz attempt record powering the Progress Dashboard.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "medium", "hard"]
+        },
+        "language": {
+          "type": "string",
+          "enum": ["english", "hinglish", "hindi"]
+        },
+        "score": {
+          "type": "number",
+          "description": "Percentage score from 0 to 100."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total questions answered (1 to 50)."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Correct answers count (0 to totalQuestions)."
+        },
+        "weakTopics": {
+          "type": "array",
+          "description": "Up to 10 weak sub-topics detected in the quiz."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "topic",
+        "subject",
+        "difficulty",
+        "language",
+        "score",
+        "totalQuestions",
+        "correctCount",
+        "weakTopics",
+        "createdAt"
+      ]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Immutable logged study activity session for streaks and weekly progress charts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "activityType": {
+          "type": "string",
+          "enum": ["chat", "pdf", "homework", "notes", "planner", "quiz", "voice", "focus"]
+        },
+        "minutes": {
+          "type": "integer",
+          "description": "Duration in minutes (1 to 480)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "subject",
+        "activityType",
+        "minutes",
+        "createdAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Saved tutoring chat turn in Hindi, Hinglish, or English.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "language": {
+          "type": "string",
+          "enum": ["english", "hinglish", "hindi"]
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "role",
+        "text",
+        "language",
+        "subject",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile containing PII (email) and study preferences; docId is 'profile'."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SmartNote" },
+      "description": "Student's organized smart notes and flashcards."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Student's daily study timetable tasks and reminder flags."
+    },
+    "/users/{userId}/quizResults/{resultId}": {
+      "schema": { "$ref": "#/entities/QuizResult" },
+      "description": "Immutable completed quiz attempts."
+    },
+    "/users/{userId}/studySessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Immutable study duration logs for streak and weekly charts."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Student's saved multilingual tutoring conversation turns."
+    }
+  }
+}
