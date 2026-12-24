@@ -1,0 +1,19 @@
+{
+  "name": "VidyaDesk — Personal Study Studio",
+  "short_name": "VidyaDesk",
+  "description": "Personal study and productivity studio with NCERT Class 1–12 full notes, PCM formula sheets, multilingual tutoring, PDF Q&A, homework solver, quizzes, planner, and voice assistant.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f7f9",
+  "theme_color": "#2563eb",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Ctext x='96' y='124' font-family='system-ui,sans-serif' font-size='96' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EV%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

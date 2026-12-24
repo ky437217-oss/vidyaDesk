@@ -1,0 +1,12 @@
+{
+  "appId": "com.vidyadesk.study",
+  "appName": "VidyaDesk",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

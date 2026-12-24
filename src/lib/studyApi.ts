@@ -6,19 +6,76 @@ import type {
   StudyLanguage,
   TaskPriority,
 } from '../types/study';
+import { auth } from './firebase';
 
-async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  const response = await fetch(url, {
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+async function getAuthHeader(forceRefresh = false): Promise<Record<string, string>> {
+  const user = auth.currentUser;
+  if (!user) return {};
+  const token = await user.getIdToken(forceRefresh);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function postJson<T>(url: string, body: Record<string, unknown>, retried = false): Promise<T> {
+  const authHeaders = await getAuthHeader(retried);
+  const response = await fetch(apiUrl(url), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
     body: JSON.stringify(body),
   });
+  if (response.status === 401 && !retried && auth.currentUser) {
+    return postJson<T>(url, body, true);
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = typeof data?.error === 'string' ? data.error : `Request failed (${response.status}).`;
     throw new Error(message);
   }
   return data as T;
+}
+
+export interface SecurityStatus {
+  authenticated: boolean;
+  email: string;
+  emailVerified: boolean;
+  authProjectConfigured: boolean;
+  geminiKeyConfigured: boolean;
+  originGuardActive: boolean;
+  securityHeadersActive: boolean;
+  ipFloodGuardActive: boolean;
+  bodySanitizerActive: boolean;
+  fileSignatureCheckActive: boolean;
+  noStoreHeadersActive: boolean;
+  concurrencyLimitPerUser: number;
+  rateLimit: {
+    standardPerMinute: number;
+    heavyPerMinute: number;
+    ipPerMinute: number;
+    remaining: number;
+    limit: number;
+  };
+}
+
+export async function fetchSecurityStatus(): Promise<SecurityStatus> {
+  const authHeaders = await getAuthHeader(false);
+  const response = await fetch(apiUrl('/api/security/status'), {
+    method: 'GET',
+    headers: { ...authHeaders },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = typeof data?.error === 'string' ? data.error : `Status check failed (${response.status}).`;
+    throw new Error(message);
+  }
+  return data as SecurityStatus;
 }
 
 export async function sendTutorChat(params: {

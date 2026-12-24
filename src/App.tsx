@@ -22,6 +22,7 @@ import {
   Monitor,
   BookOpen,
   Sigma,
+  ShieldCheck,
 } from 'lucide-react';
 import { auth, signOutUser } from './lib/firebase';
 import {
@@ -71,9 +72,18 @@ import { QuizGeneratorView } from './components/QuizGeneratorView';
 import { VoiceAssistantView } from './components/VoiceAssistantView';
 import { NcertLibraryView } from './components/NcertLibraryView';
 import { FormulaSheetView } from './components/FormulaSheetView';
+import { SecurityCenterView } from './components/SecurityCenterView';
+import { AppLockGate } from './components/AppLockGate';
 import { AndroidBottomSheet } from './components/AndroidBottomSheet';
 import type { NavItemDef } from './components/AndroidBottomSheet';
 import { AndroidBottomNav } from './components/AndroidBottomNav';
+import {
+  DEFAULT_PROTECTION_CONFIG,
+  loadProtectionConfig,
+  resetProtectionConfig,
+  saveProtectionConfig,
+} from './lib/deviceProtection';
+import type { AndroidProtectionConfig } from './lib/deviceProtection';
 
 const NAV_ITEMS: NavItemDef[] = [
   { id: 'overview', label: 'Progress', shortLabel: 'Home', description: 'Streaks, goals, charts & focus timer', icon: LayoutDashboard },
@@ -86,6 +96,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'planner', label: 'Study Planner', shortLabel: 'Planner', description: 'Timetable, generator & reminders', icon: Calendar },
   { id: 'quiz', label: 'Quiz Generator', shortLabel: 'Quiz', description: 'Practice MCQs & track accuracy', icon: BrainCircuit },
   { id: 'voice', label: 'Voice Assistant', shortLabel: 'Voice', description: 'Speak doubts & hear spoken answers', icon: Mic },
+  { id: 'security', label: 'Protection', shortLabel: 'Security', description: 'API protection, App Lock & privacy shield', icon: ShieldCheck },
 ];
 
 const PRIMARY_MOBILE_IDS: WorkspaceTab[] = ['overview', 'ncert', 'chat', 'notes'];
@@ -113,13 +124,91 @@ function VidyaDeskApp() {
   const [reminderBanner, setReminderBanner] = useState<string>('');
   const notifiedTaskIds = useRef<Set<string>>(new Set());
 
+  // Android App Lock & Privacy Shield state
+  const [protectionConfig, setProtectionConfig] = useState<AndroidProtectionConfig>(
+    DEFAULT_PROTECTION_CONFIG
+  );
+  const [isAppLocked, setIsAppLocked] = useState(false);
+  const [isAppBackgrounded, setIsAppBackgrounded] = useState(false);
+  const lastActivityRef = useRef<number>(Date.now());
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      if (firebaseUser) {
+        const cfg = loadProtectionConfig(firebaseUser.uid);
+        setProtectionConfig(cfg);
+        setIsAppLocked(cfg.pinEnabled);
+      } else {
+        setProtectionConfig(DEFAULT_PROTECTION_CONFIG);
+        setIsAppLocked(false);
+      }
       setAuthReady(true);
     });
     return unsub;
   }, []);
+
+  const handleUpdateProtection = useCallback(
+    (next: AndroidProtectionConfig) => {
+      setProtectionConfig(next);
+      if (user) saveProtectionConfig(user.uid, next);
+    },
+    [user]
+  );
+
+  // Privacy Shield + Background App Lock (Android Recents / tab switching)
+  useEffect(() => {
+    if (!user) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (protectionConfig.privacyShield) setIsAppBackgrounded(true);
+        if (protectionConfig.pinEnabled && protectionConfig.lockOnBackground) {
+          setIsAppLocked(true);
+        }
+      } else {
+        setIsAppBackgrounded(false);
+        lastActivityRef.current = Date.now();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [user, protectionConfig.privacyShield, protectionConfig.pinEnabled, protectionConfig.lockOnBackground]);
+
+  // Idle Auto-Lock Timer
+  useEffect(() => {
+    if (!user || !protectionConfig.pinEnabled || protectionConfig.autoLockMinutes === 0 || isAppLocked) {
+      return;
+    }
+    const resetActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetActivity, { passive: true }));
+
+    const timeoutMs = protectionConfig.autoLockMinutes * 60_000;
+    const id = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= timeoutMs) {
+        setIsAppLocked(true);
+      }
+    }, 10_000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, resetActivity));
+      window.clearInterval(id);
+    };
+  }, [user, protectionConfig.pinEnabled, protectionConfig.autoLockMinutes, isAppLocked]);
+
+  // Optional copy & context-menu deterrence on mobile/shared screens
+  useEffect(() => {
+    if (!protectionConfig.copyProtect) return;
+    const blockContext = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', blockContext);
+    return () => document.removeEventListener('contextmenu', blockContext);
+  }, [protectionConfig.copyProtect]);
 
   const hydrateWorkspace = useCallback(async (u: User) => {
     setLoadingData(true);
@@ -517,6 +606,16 @@ function VidyaDeskApp() {
               onLogStudy={handleLogStudy}
             />
           )}
+          {activeTab === 'security' && (
+            <SecurityCenterView
+              userId={user.uid}
+              userEmail={user.email || ''}
+              config={protectionConfig}
+              onUpdateConfig={handleUpdateProtection}
+              onLockNow={() => setIsAppLocked(true)}
+              onSignOut={signOutUser}
+            />
+          )}
         </>
       )}
     </>
@@ -555,8 +654,57 @@ function VidyaDeskApp() {
     );
   }
 
+  // Render Android App Lock Gate when locked
+  if (protectionConfig.pinEnabled && isAppLocked) {
+    return (
+      <AppLockGate
+        userName={profile?.displayName || user.displayName || 'Student'}
+        config={protectionConfig}
+        onUnlock={() => {
+          lastActivityRef.current = Date.now();
+          setIsAppLocked(false);
+          if (protectionConfig.failedAttempts > 0 || protectionConfig.lockoutUntil > 0) {
+            handleUpdateProtection({
+              ...protectionConfig,
+              failedAttempts: 0,
+              lockoutUntil: 0,
+            });
+          }
+        }}
+        onFailedAttempt={(failedAttempts, lockoutUntil) => {
+          handleUpdateProtection({
+            ...protectionConfig,
+            failedAttempts,
+            lockoutUntil,
+          });
+        }}
+        onSignOutAndReset={() => {
+          resetProtectionConfig(user.uid);
+          setProtectionConfig(DEFAULT_PROTECTION_CONFIG);
+          setIsAppLocked(false);
+          void signOutUser();
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex">
+    <div
+      className={`min-h-screen bg-[#f6f7f9] text-slate-900 flex ${
+        protectionConfig.copyProtect ? 'select-none' : ''
+      }`}
+    >
+      {/* Android Privacy Shield veil when app is backgrounded */}
+      {protectionConfig.privacyShield && isAppBackgrounded && (
+        <div
+          className="fixed inset-0 z-50 bg-[#f6f7f9]/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center"
+          aria-hidden="true"
+        >
+          <ShieldCheck className="w-10 h-10 text-blue-700 mb-3" />
+          <p className="font-display text-lg font-bold text-slate-900">VidyaDesk Protected</p>
+          <p className="text-xs text-slate-500 mt-1">Content hidden while in background</p>
+        </div>
+      )}
       {/* Desktop Sidebar */}
       <aside className="no-print hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-[#e4e7ec]">
         <div className="h-16 px-5 flex items-center border-b border-[#e4e7ec]">
@@ -673,6 +821,8 @@ function VidyaDeskApp() {
         userName={profile?.displayName || user.displayName || 'Student'}
         userEmail={user.email}
         onSignOut={signOutUser}
+        pinLockEnabled={protectionConfig.pinEnabled}
+        onLockNow={() => setIsAppLocked(true)}
       />
     </div>
   );

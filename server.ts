@@ -5,6 +5,21 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  apiResponseHardeningMiddleware,
+  createConcurrencyGuard,
+  createRateLimiter,
+  FIREBASE_PROJECT_ID,
+  originGuardMiddleware,
+  requireFirebaseAuth,
+  requireJsonContentType,
+  sanitizeRequestBody,
+  securityHeadersMiddleware,
+  validateAudioUpload,
+  validateImageBase64,
+  validatePdfBase64,
+} from './serverSecurity.ts';
+import type { ProtectedRequest } from './serverSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,12 +96,112 @@ function extractJson<T>(rawText: string | undefined, fallback: T): T {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '20mb' }));
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(securityHeadersMiddleware(isProduction));
+  app.use(express.json({ limit: '16mb' }));
 
-  // Health check
+  // Clean JSON error handler for malformed request bodies or oversized payloads
+  app.use((err: { type?: string; status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err.status === 400)) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+    if (err && err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Uploaded file or payload is too large (max 16 MB).' });
+      return;
+    }
+    next(err);
+  });
+
+  // Apply no-store caching & correlation ID to all API routes
+  app.use('/api', apiResponseHardeningMiddleware);
+
+  // Health check (public, lightweight)
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
+
+  // Pre-auth per-IP flood limiter to block credential/token-spam before JWT verification
+  const ipFloodLimiter = createRateLimiter({
+    name: 'api-ip-flood',
+    windowMs: 60_000,
+    maxRequests: 60,
+  });
+
+  // Rate limiters & concurrency guard for protected AI API routes
+  const standardApiLimiter = createRateLimiter({
+    name: 'study-standard',
+    windowMs: 60_000,
+    maxRequests: 30,
+  });
+  const heavyApiLimiter = createRateLimiter({
+    name: 'study-heavy',
+    windowMs: 60_000,
+    maxRequests: 12,
+  });
+  const statusLimiter = createRateLimiter({
+    name: 'security-status',
+    windowMs: 60_000,
+    maxRequests: 20,
+  });
+  const aiConcurrencyGuard = createConcurrencyGuard(4);
+
+  // Enforce pre-auth IP flood guard, origin validation, JSON content type,
+  // body sanitization, Firebase ID token verification, rate limiting, and concurrency cap
+  app.use(
+    '/api/study',
+    ipFloodLimiter,
+    originGuardMiddleware,
+    requireJsonContentType,
+    sanitizeRequestBody,
+    requireFirebaseAuth,
+    standardApiLimiter,
+    aiConcurrencyGuard
+  );
+  app.use(
+    [
+      '/api/study/pdf',
+      '/api/study/homework',
+      '/api/study/voice/transcribe',
+      '/api/study/voice/speak',
+      '/api/study/ncert-full-notes',
+      '/api/study/formula-sheet',
+    ],
+    heavyApiLimiter
+  );
+
+  // Live API & backend protection status endpoint (authenticated, never leaks secrets)
+  app.get(
+    '/api/security/status',
+    ipFloodLimiter,
+    originGuardMiddleware,
+    requireFirebaseAuth,
+    statusLimiter,
+    (req: ProtectedRequest, res) => {
+      res.json({
+        authenticated: true,
+        email: req.authUser?.email || '',
+        emailVerified: Boolean(req.authUser?.emailVerified),
+        authProjectConfigured: Boolean(FIREBASE_PROJECT_ID),
+        geminiKeyConfigured: Boolean(process.env.GEMINI_API_KEY),
+        originGuardActive: true,
+        securityHeadersActive: true,
+        ipFloodGuardActive: true,
+        bodySanitizerActive: true,
+        fileSignatureCheckActive: true,
+        noStoreHeadersActive: true,
+        concurrencyLimitPerUser: 4,
+        rateLimit: {
+          standardPerMinute: 30,
+          heavyPerMinute: 12,
+          ipPerMinute: 60,
+          remaining: req.rateLimit?.remaining ?? 20,
+          limit: req.rateLimit?.limit ?? 20,
+        },
+      });
+    }
+  );
 
   // 1. Multilingual AI Chat (Hindi, Hinglish, English)
   app.post('/api/study/chat', async (req, res) => {
@@ -153,6 +268,11 @@ async function startServer() {
       const { pdfBase64, fileName, action, question, language } = req.body ?? {};
       if (typeof pdfBase64 !== 'string' || pdfBase64.length < 20) {
         res.status(400).json({ error: 'Please upload a valid PDF document first.' });
+        return;
+      }
+      const pdfCheck = validatePdfBase64(pdfBase64);
+      if (!pdfCheck.ok) {
+        res.status(400).json({ error: pdfCheck.error });
         return;
       }
 
@@ -241,13 +361,14 @@ async function startServer() {
       > = [];
 
       if (hasImage) {
-        const mime =
-          typeof imageMimeType === 'string' && /^image\/(png|jpeg|jpg|webp)$/i.test(imageMimeType)
-            ? imageMimeType
-            : 'image/jpeg';
+        const imageCheck = validateImageBase64(imageBase64);
+        if (!imageCheck.ok) {
+          res.status(400).json({ error: imageCheck.error });
+          return;
+        }
         inputBlocks.push({
           type: 'image',
-          mime_type: mime === 'image/jpg' ? 'image/jpeg' : mime,
+          mime_type: imageCheck.mimeType,
           data: imageBase64,
         });
       }
@@ -606,11 +727,12 @@ async function startServer() {
         res.status(400).json({ error: 'No audio recording received. Please try recording again.' });
         return;
       }
-
-      const cleanMime =
-        typeof mimeType === 'string' && mimeType.startsWith('audio/')
-          ? mimeType.split(';')[0]
-          : 'audio/webm';
+      const audioCheck = validateAudioUpload(audioBase64, mimeType);
+      if (!audioCheck.ok) {
+        res.status(400).json({ error: audioCheck.error });
+        return;
+      }
+      const cleanMime = audioCheck.mimeType;
 
       const langHint =
         language === 'hindi'
@@ -1115,6 +1237,19 @@ async function startServer() {
     }
   });
 
+  // Catch-all for unknown /api routes so errors return JSON, not HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Final error handler to prevent stack trace leaks
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled server error:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error. Please try again.' });
+    }
+  });
+
   // Mount Vite middleware in development or static dist in production
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1131,9 +1266,25 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`VidyaDesk server running on http://localhost:${PORT}`);
   });
+
+  // Harden Node HTTP timeouts against slow-client / hung-connection exhaustion
+  server.requestTimeout = 90_000;
+  server.headersTimeout = 30_000;
+  server.keepAliveTimeout = 65_000;
+
+  // Graceful shutdown for clean container restarts
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

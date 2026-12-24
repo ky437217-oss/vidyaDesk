@@ -10,7 +10,8 @@ export type WorkspaceTab =
   | 'notes'
   | 'planner'
   | 'quiz'
-  | 'voice';
+  | 'voice'
+  | 'security';
 
 export type NoteSource = 'manual' | 'chat' | 'pdf' | 'homework' | 'voice' | 'organized';
 export type TaskPriority = 'low' | 'medium' | 'high';

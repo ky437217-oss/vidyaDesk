@@ -1,4 +1,4 @@
-import { ChevronRight, LogOut } from 'lucide-react';
+import { ChevronRight, Lock, LogOut } from 'lucide-react';
 import type { WorkspaceTab } from '../types/study';
 import type { LucideIcon } from 'lucide-react';
 
@@ -20,6 +20,8 @@ interface AndroidBottomSheetProps {
   userEmail: string | null;
   onSignOut: () => void;
   contained?: boolean;
+  pinLockEnabled?: boolean;
+  onLockNow?: () => void;
 }
 
 export function AndroidBottomSheet({
@@ -32,6 +34,8 @@ export function AndroidBottomSheet({
   userEmail,
   onSignOut,
   contained = false,
+  pinLockEnabled = false,
+  onLockNow,
 }: AndroidBottomSheetProps) {
   if (!open) return null;
 
@@ -107,14 +111,27 @@ export function AndroidBottomSheet({
           })}
         </div>
 
-        <div className="p-4 pb-safe border-t border-slate-200/80 bg-white shrink-0">
+        <div className="p-4 pb-safe border-t border-slate-200/80 bg-white shrink-0 flex items-center gap-2.5">
+          {pinLockEnabled && onLockNow && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLockNow();
+              }}
+              className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 text-sm font-semibold text-white active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <Lock className="w-4 h-4" />
+              Lock App
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               onClose();
               onSignOut();
             }}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition-transform cursor-pointer"
+            className={`${pinLockEnabled && onLockNow ? 'flex-1' : 'w-full'} min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:scale-[0.98] transition-transform cursor-pointer`}
           >
             <LogOut className="w-4 h-4" />
             Sign out
